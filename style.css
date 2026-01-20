@@ -1,4 +1,3 @@
-/* style.css */
 :root{
   --cell: 18px;
   --gap: 1px;
@@ -105,11 +104,29 @@ body{
   opacity: 0.95;
 }
 
+/* --- PLAYER: tydlig Pac-Man form --- */
 .cell.player{
-  background: color-mix(in oklab, var(--player), var(--floor) 30%);
+  background: var(--floor);
+}
+.cell.player::before{
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border-radius: 999px;
+  background: conic-gradient(
+    from 35deg,
+    transparent 0 60deg,
+    var(--player) 60deg 360deg
+  );
   box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--player), black 30%);
 }
 
+/* Blink: används vid död/spawn */
+.cell.blinkOff{
+  opacity: 0;
+}
+
+/* --- GHOSTS --- */
 .cell.ghost1{ background: color-mix(in oklab, var(--ghost1), var(--floor) 30%); }
 .cell.ghost2{ background: color-mix(in oklab, var(--ghost2), var(--floor) 30%); }
 .cell.ghost3{ background: color-mix(in oklab, var(--ghost3), var(--floor) 30%); }
@@ -122,6 +139,11 @@ body{
   place-items: center;
   background: rgba(0,0,0,0.35);
   border-radius: 16px;
+}
+
+/* Viktigt: overlay syns bara när hidden = false */
+.overlay[hidden]{
+  display: none !important;
 }
 
 .overlay__card{

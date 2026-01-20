@@ -1,43 +1,31 @@
-// game.js
 'use strict';
 
 /**
- * Mini Pac-Man (förenklad)
- * - Grid: 28x31
- * - Slumpad labyrint med validering (alla gångrutor måste vara sammankopplade)
- * - Pellets på alla gångrutor (10 poäng)
- * - Spelare (WASD + pilar), ruta-för-ruta, wrap över kanter om inte vägg
- * - 4 fiender som jagar med enkel Manhattan-heuristik, lite långsammare
- * - 3 liv, kollision -> -1 liv och reset av positioner
- * - Vinst: alla pellets uppätna + bonus 100 poäng per kvarvarande liv
+ * Mini Pac-Man (förenklad) – uppdaterad enligt önskemål:
+ * - Fast 28x31-labyrint (symmetrisk) från bifogad bild
+ * - Pellets endast där bilden har pellets
+ * - 2 wraps (vänster↔höger tunnlar på 2 rader => 4 ändar)
+ * - Anti-collision för spöken (ingen delad tile, ingen "swap" i samma tick)
+ * - Vid träff och liv kvar: paus + 3 blink vid död + reset + 3 blink vid spawn
  */
 
 const CONFIG = Object.freeze({
   width: 28,
   height: 31,
 
-  // Vägg-generering: högre => fler väggar
-  wallProbability: 0.28,
-
-  // Försök att generera en validerad labyrint (undvik isolerade områden)
-  maxMazeAttempts: 60,
-
-  // Ticks (ms) för steg-rörelse
   playerStepMs: 120,
-  ghostStepMs: 170, // lite långsammare än spelaren
+  ghostStepMs: 170,
 
   pelletScore: 10,
   winLifeBonus: 100,
 
   livesStart: 3,
+
+  blinkIntervalMs: 140,
+  blinksPerPhase: 3, // 3 gånger vid död + 3 gånger vid spawn
 });
 
-/** @typedef {{x:number,y:number}} Pos */
-
-const CellType = Object.freeze({
-  WALL: 1,
-  FLOOR: 0,
-});
+const CellType = Object.freeze({ WALL: 1, FLOOR: 0 });
 
 const Direction = Object.freeze({
   UP:    { dx: 0, dy: -1, name: 'UP' },
@@ -45,49 +33,122 @@ const Direction = Object.freeze({
   LEFT:  { dx: -1,dy: 0,  name: 'LEFT' },
   RIGHT: { dx: 1, dy: 0,  name: 'RIGHT' },
 });
-
 const ALL_DIRS = [Direction.UP, Direction.DOWN, Direction.LEFT, Direction.RIGHT];
+
+/**
+ * MAZE (31 rader x 28 kolumner)
+ * '#' = vägg, '.' = golv
+ * OBS: Endast två wrap-tunnlar har '.' i kanten (raderna i WRAP_ROWS).
+ */
+const MAZE = Object.freeze([
+  '############################',
+  '#......##..........##......#',
+  '#.####.##.########.##.####.#',
+  '#.####.##.########.##.####.#',
+  '#..........................#',
+  '###.##.#####.##.#####.##.###',
+  '###.##.#...#.##.#...#.##.###',
+  '###.##.#####.##.#####.##.###',
+  '....##.......##.......##....', // wrap tunnel (1)
+  '###.####...#######..####.###',
+  '###.####...#######..####.###',
+  '###.##.................##.###',
+  '###.##.###.##..##.###.##.###',
+  '###.##.###.#....#.###.##.###',
+  '###.##.....#....#.....##.###',
+  '###.##.....#....#.....##.###',
+  '###.##.###.#....#.###.##.###',
+  '.......##..........##.......', // wrap tunnel (2)
+  '###.#######.####.#######.###',
+  '###.#######.####.#######.###',
+  '###.##.................##.###',
+  '###.##.###.######.###.##.###',
+  '###.##.###.######.###.##.###',
+  '#..........................#',
+  '#.####.##.########.##.####.#',
+  '#.####.##.########.##.####.#',
+  '#...##................##...#',
+  '###.##.#####.##.#####.##.###',
+  '###.##.#####.##.#####.##.###',
+  '#..........................#',
+  '############################',
+]);
+
+/**
+ * PELLET_MAP – exakt var pellets finns i bilden.
+ * 'o' = pellet, ' ' = ingen pellet
+ */
+const PELLET_MAP = Object.freeze([
+  '                            ',
+  ' oooooo  oooooooooo  oooooo ',
+  ' o    o  o        o  o    o ',
+  ' o    o  o        o  o    o ',
+  ' oooooooooooooooooooooooooo ',
+  '   o  o     o  o     o  o   ',
+  '   o  o o   o  o   o o  o   ',
+  '   o  o     o  o     o  o   ',
+  'oooo  ooooooo  ooooooo  oooo',
+  '   o     o         oo    o  ',
+  '   o     o         oo    o  ',
+  '   o  ooooooooooooooooo  o  ',
+  '   o  o   oo    oo   o  o   ',
+  '   o  o   o      o   o  o   ',
+  '   o  oooo        oooo  o   ',
+  '   o  oooo        oooo  o   ',
+  '   o  o   o      o   o  o   ',
+  'ooooooo  oooooooooo  ooooooo',
+  '   ooooooo oooo ooooooo o   ',
+  '   ooooooo oooo ooooooo o   ',
+  '   o  ooooooooooooooooo  o  ',
+  '   o  o   oooooooo   o  o   ',
+  '   o  o   oooooooo   o  o   ',
+  ' oooooooooooooooooooooooooo ',
+  ' o    o  o        o  o    o ',
+  ' o    o  o        o  o    o ',
+  ' ooo  ooooooooooooooooo  ooo ',
+  '   o  o     o  o     o  o   ',
+  '   o  o     o  o     o  o   ',
+  ' oooooooooooooooooooooooooo ',
+  '                            ',
+]);
+
+/**
+ * Wrap-rader: två tunnlar (vänster↔höger).
+ * Varje tunnel ger 2 "ändar" = 4 totalt.
+ */
+const WRAP_ROWS = Object.freeze([8, 17]);
 
 class Game {
   constructor({ boardEl, scoreEl, livesEl, statusEl, overlayEl, overlayTitleEl, overlayTextEl, restartBtnEl }) {
-    this.ui = {
-      boardEl,
-      scoreEl,
-      livesEl,
-      statusEl,
-      overlayEl,
-      overlayTitleEl,
-      overlayTextEl,
-      restartBtnEl,
-    };
+    this.ui = { boardEl, scoreEl, livesEl, statusEl, overlayEl, overlayTitleEl, overlayTextEl, restartBtnEl };
 
-    /** @type {number[][]} */
     this.grid = [];
-    /** @type {HTMLElement[]} */
     this.cells = [];
 
     this.score = 0;
     this.lives = CONFIG.livesStart;
     this.pelletsRemaining = 0;
 
-    /** @type {Pos} */
-    this.playerPos = { x: 1, y: 1 };
-    /** @type {Pos} */
-    this.playerSpawn = { x: 1, y: 1 };
+    this.playerPos = { x: 2, y: CONFIG.height - 3 };
+    this.playerSpawn = { x: 2, y: CONFIG.height - 3 };
+    this.playerDir = Direction.LEFT;
+    this.playerNextDir = Direction.LEFT;
 
-    this.playerDir = Direction.LEFT;        // aktuell riktning
-    this.playerNextDir = Direction.LEFT;    // “buffrad” riktning
-
-    /** @type {{id:number,pos:Pos,spawn:Pos,dir:any,cssClass:string}[]} */
     this.ghosts = [];
 
     this.isGameOver = false;
     this.isWin = false;
 
-    // Timing (en loop, olika step-timers)
+    // Main loop timing
     this.lastFrameMs = 0;
     this.playerAccMs = 0;
     this.ghostAccMs = 0;
+
+    // Respawn/blink state
+    this.phase = 'playing'; // 'playing' | 'deathBlink' | 'spawnBlink'
+    this.blinkAccMs = 0;
+    this.blinkToggleCount = 0;
+    this.blinkPos = null;
 
     this._bindUI();
   }
@@ -100,9 +161,16 @@ class Game {
     this.isGameOver = false;
     this.isWin = false;
 
-    this._generateMazeAndBuildBoard();
+    this.phase = 'playing';
+    this.blinkAccMs = 0;
+    this.blinkToggleCount = 0;
+    this.blinkPos = null;
+
+    this._loadMaze();
+    this._buildBoardDOM();
+
     this._placeActors();
-    this._placePellets();
+    this._placePelletsFromTemplate();
 
     this._renderAll();
     this._setStatus('Spelar');
@@ -123,11 +191,7 @@ class Game {
     const dir = this._keyToDir(e.key);
     if (!dir) return;
 
-    // Stoppa sid-scroll med pilar
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
-      e.preventDefault();
-    }
-
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) e.preventDefault();
     this.playerNextDir = dir;
   }
 
@@ -155,21 +219,26 @@ class Game {
   }
 
   _loop(nowMs) {
-    const dtMs = Math.min(50, nowMs - this.lastFrameMs); // clamp för stabilitet
+    const dtMs = Math.min(50, nowMs - this.lastFrameMs);
     this.lastFrameMs = nowMs;
 
     if (!this.isGameOver && !this.isWin) {
-      this.playerAccMs += dtMs;
-      this.ghostAccMs += dtMs;
+      // Blink/respawn-sekvens pausar rörelse men tickar blink
+      if (this.phase !== 'playing') {
+        this._tickBlink(dtMs);
+      } else {
+        this.playerAccMs += dtMs;
+        this.ghostAccMs += dtMs;
 
-      while (this.playerAccMs >= CONFIG.playerStepMs) {
-        this.playerAccMs -= CONFIG.playerStepMs;
-        this._stepPlayer();
-      }
+        while (this.playerAccMs >= CONFIG.playerStepMs) {
+          this.playerAccMs -= CONFIG.playerStepMs;
+          this._stepPlayer();
+        }
 
-      while (this.ghostAccMs >= CONFIG.ghostStepMs) {
-        this.ghostAccMs -= CONFIG.ghostStepMs;
-        this._stepGhosts();
+        while (this.ghostAccMs >= CONFIG.ghostStepMs) {
+          this.ghostAccMs -= CONFIG.ghostStepMs;
+          this._stepGhostsWithAntiCollision();
+        }
       }
     }
 
@@ -177,199 +246,18 @@ class Game {
   }
 
   // -------------------------
-  // Maze generation + board
+  // Maze / DOM
   // -------------------------
 
-  _generateMazeAndBuildBoard() {
-    const attemptResult = this._generateConnectedRandomMaze(
-      CONFIG.width,
-      CONFIG.height,
-      CONFIG.wallProbability,
-      CONFIG.maxMazeAttempts
-    );
-
-    this.grid = attemptResult.grid;
-    this.playerSpawn = attemptResult.playerSpawn;
-
-    this._buildBoardDOM();
-  }
-
-  _generateConnectedRandomMaze(width, height, wallProbability, maxAttempts) {
-    // Vi vill att alla FLOOR-celler ska vara nåbara från playerSpawn.
-    // Vi bygger random walls, men skyddar spawns och använder flood-fill för validering.
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      const grid = this._createBaseGrid(width, height);
-      const playerSpawn = this._pickSpawnCandidate(width, height);
-
-      // Skyddade positioner (spelare + “ghost house-ish” mittområde)
-      const protectedPositions = this._getProtectedPositions(playerSpawn, width, height);
-
-      // Slumpa väggar på floor (förutom protected)
-      this._randomizeWalls(grid, wallProbability, protectedPositions);
-
-      // “Städa” bort enstaka instängda 1x1-öar genom att undvika isolerade floors
-      this._removeIsolatedFloors(grid);
-
-      // Validera att alla floor-celler hänger ihop
-      if (!this._isAllFloorsConnected(grid, playerSpawn)) {
-        continue;
-      }
-
-      // Säkerställ att vi har nog med floor för pellets + rörelse
-      const floorCount = this._countCells(grid, CellType.FLOOR);
-      if (floorCount < Math.floor(width * height * 0.45)) {
-        continue;
-      }
-
-      return { grid, playerSpawn };
+  _loadMaze() {
+    if (MAZE.length !== CONFIG.height || MAZE[0].length !== CONFIG.width) {
+      throw new Error('MAZE måste vara exakt 28x31.');
     }
 
-    // Fallback: om vi mot förmodan misslyckas många gånger, skapa helt öppen bana med kanter som vägg.
-    const fallbackGrid = this._createBaseGrid(width, height);
-    const fallbackSpawn = this._pickSpawnCandidate(width, height);
-    return { grid: fallbackGrid, playerSpawn: fallbackSpawn };
-  }
+    this.grid = MAZE.map((row) => [...row].map((ch) => (ch === '#' ? CellType.WALL : CellType.FLOOR)));
 
-  _createBaseGrid(width, height) {
-    // Bas: kanter är gångrutor också (wrap får lösa om man möter vägg efter wrap).
-    // Men vi lägger lite “ram” av väggar för mer pac-man-känsla? Nej: wrap + slumpväggar räcker.
-    const grid = [];
-    for (let y = 0; y < height; y++) {
-      const row = [];
-      for (let x = 0; x < width; x++) {
-        row.push(CellType.FLOOR);
-      }
-      grid.push(row);
-    }
-
-    return grid;
-  }
-
-  _pickSpawnCandidate(width, height) {
-    // Spelare start nära nedre vänster-ish för känsla, men utan att hårdkoda exakt.
-    // Vi väljer en punkt inom ett “säkert” område och anpassar sen om den råkar bli vägg.
-    const x = 2;
-    const y = height - 3;
-    return { x, y };
-  }
-
-  _getProtectedPositions(playerSpawn, width, height) {
-    // Skydda spelaren + ett mittområde för ghosts.
-    const protectedSet = new Set();
-
-    const protect = (x, y) => {
-      if (x < 0 || y < 0 || x >= width || y >= height) return;
-      protectedSet.add(`${x},${y}`);
-    };
-
-    // Skydda en liten zon runt spelaren
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        protect(playerSpawn.x + dx, playerSpawn.y + dy);
-      }
-    }
-
-    // Skydda “ghost house-ish” zon i mitten
-    const cx = Math.floor(width / 2);
-    const cy = Math.floor(height / 2);
-    for (let y = cy - 2; y <= cy + 2; y++) {
-      for (let x = cx - 3; x <= cx + 3; x++) {
-        protect(x, y);
-      }
-    }
-
-    // Skydda wrap-linjer lite (så wrap ofta är möjligt)
-    // Vi gör en “tunnel” rad i mitten där kanterna inte slumpas till vägg.
-    const tunnelY = Math.floor(height / 2);
-    protect(0, tunnelY);
-    protect(width - 1, tunnelY);
-
-    return protectedSet;
-  }
-
-  _randomizeWalls(grid, wallProbability, protectedPositions) {
-    const height = grid.length;
-    const width = grid[0].length;
-
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        const key = `${x},${y}`;
-        if (protectedPositions.has(key)) continue;
-
-        // Vi undviker att fylla allt med väggar: slumpa.
-        if (Math.random() < wallProbability) {
-          grid[y][x] = CellType.WALL;
-        }
-      }
-    }
-  }
-
-  _removeIsolatedFloors(grid) {
-    // En enkel “sanity pass”:
-    // Om en floor-cell har 0 floor-grannar (upp/ner/vänster/höger) så gör den till vägg.
-    // Detta minskar risken för konstiga 1x1-öar även innan flood-fill.
-    const height = grid.length;
-    const width = grid[0].length;
-
-    const isFloor = (x, y) => this._inBounds(x, y, width, height) && grid[y][x] === CellType.FLOOR;
-
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        if (grid[y][x] !== CellType.FLOOR) continue;
-
-        const neighbors =
-          (isFloor(x + 1, y) ? 1 : 0) +
-          (isFloor(x - 1, y) ? 1 : 0) +
-          (isFloor(x, y + 1) ? 1 : 0) +
-          (isFloor(x, y - 1) ? 1 : 0);
-
-        if (neighbors === 0) {
-          grid[y][x] = CellType.WALL;
-        }
-      }
-    }
-  }
-
-  _isAllFloorsConnected(grid, start) {
-    const height = grid.length;
-    const width = grid[0].length;
-
-    // Om start råkar vara vägg: fail
-    if (grid[start.y][start.x] !== CellType.FLOOR) return false;
-
-    const totalFloors = this._countCells(grid, CellType.FLOOR);
-
-    const visited = new Set();
-    const queue = [start];
-    visited.add(`${start.x},${start.y}`);
-
-    while (queue.length > 0) {
-      const cur = queue.shift();
-      for (const dir of ALL_DIRS) {
-        const nx = cur.x + dir.dx;
-        const ny = cur.y + dir.dy;
-        if (!this._inBounds(nx, ny, width, height)) continue;
-        if (grid[ny][nx] !== CellType.FLOOR) continue;
-
-        const key = `${nx},${ny}`;
-        if (visited.has(key)) continue;
-
-        visited.add(key);
-        queue.push({ x: nx, y: ny });
-      }
-    }
-
-    return visited.size === totalFloors;
-  }
-
-  _countCells(grid, cellType) {
-    let count = 0;
-    for (let y = 0; y < grid.length; y++) {
-      for (let x = 0; x < grid[0].length; x++) {
-        if (grid[y][x] === cellType) count++;
-      }
-    }
-    return count;
+    // Spelare start (säkra att det är golv)
+    this.playerSpawn = this._ensureFloorPos(this.playerSpawn);
   }
 
   _buildBoardDOM() {
@@ -377,21 +265,13 @@ class Game {
     boardEl.innerHTML = '';
     this.cells = [];
 
-    const width = CONFIG.width;
-    const height = CONFIG.height;
-
-    // Bygg celler i DOM, spara referenser för snabb klass-uppdatering
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
+    for (let y = 0; y < CONFIG.height; y++) {
+      for (let x = 0; x < CONFIG.width; x++) {
         const cell = document.createElement('div');
         cell.className = 'cell';
         cell.setAttribute('role', 'gridcell');
-        cell.dataset.x = String(x);
-        cell.dataset.y = String(y);
 
-        if (this.grid[y][x] === CellType.WALL) {
-          cell.classList.add('wall');
-        }
+        if (this.grid[y][x] === CellType.WALL) cell.classList.add('wall');
 
         boardEl.appendChild(cell);
         this.cells.push(cell);
@@ -404,35 +284,40 @@ class Game {
   // -------------------------
 
   _placeActors() {
-    // Spelare spawn (om den mot förmodan blev vägg i fallback-scenarion, flytta till första floor)
-    this.playerPos = this._ensureFloorPos(this.playerSpawn);
+    this.playerPos = this._ensureFloorPos({ ...this.playerSpawn });
     this.playerDir = Direction.LEFT;
     this.playerNextDir = Direction.LEFT;
 
-    // Ghost spawns: 4 runt mitten
+    // 4 ghosts runt mitten, men alltid på golv
     const cx = Math.floor(CONFIG.width / 2);
     const cy = Math.floor(CONFIG.height / 2);
 
-    const ghostSpawnCandidates = [
+    const spawns = [
       { x: cx - 1, y: cy },
       { x: cx + 1, y: cy },
       { x: cx,     y: cy - 1 },
       { x: cx,     y: cy + 1 },
     ].map((p) => this._ensureFloorPos(p));
 
-    const ghostClasses = ['ghost1', 'ghost2', 'ghost3', 'ghost4'];
+    const classes = ['ghost1', 'ghost2', 'ghost3', 'ghost4'];
 
-    this.ghosts = ghostSpawnCandidates.map((spawn, i) => ({
+    this.ghosts = spawns.map((spawn, i) => ({
       id: i,
       pos: { ...spawn },
       spawn: { ...spawn },
       dir: Direction.LEFT,
-      cssClass: ghostClasses[i],
+      cssClass: classes[i],
     }));
   }
 
-  _placePellets() {
-    // Pellets på alla floor-celler utom de som innehåller player/ghosts vid start
+  _placePelletsFromTemplate() {
+    if (PELLET_MAP.length !== CONFIG.height || PELLET_MAP[0].length !== CONFIG.width) {
+      throw new Error('PELLET_MAP måste vara exakt 28x31.');
+    }
+
+    // Rensa
+    for (const el of this.cells) el.classList.remove('pellet');
+
     const occupied = new Set([
       `${this.playerPos.x},${this.playerPos.y}`,
       ...this.ghosts.map((g) => `${g.pos.x},${g.pos.y}`),
@@ -441,17 +326,15 @@ class Game {
     this.pelletsRemaining = 0;
 
     for (let y = 0; y < CONFIG.height; y++) {
+      const row = PELLET_MAP[y];
       for (let x = 0; x < CONFIG.width; x++) {
-        const idx = this._idx(x, y);
-        const el = this.cells[idx];
-
-        el.classList.remove('pellet');
-
         if (this.grid[y][x] !== CellType.FLOOR) continue;
         if (occupied.has(`${x},${y}`)) continue;
 
-        el.classList.add('pellet');
-        this.pelletsRemaining++;
+        if (row[x] === 'o') {
+          this.cells[this._idx(x, y)].classList.add('pellet');
+          this.pelletsRemaining++;
+        }
       }
     }
   }
@@ -459,23 +342,25 @@ class Game {
   _ensureFloorPos(pos) {
     if (this._isFloor(pos.x, pos.y)) return { ...pos };
 
-    // Hitta första floor i grid (top-left scan) som fallback
-    for (let y = 0; y < CONFIG.height; y++) {
-      for (let x = 0; x < CONFIG.width; x++) {
-        if (this._isFloor(x, y)) return { x, y };
+    const maxR = Math.max(CONFIG.width, CONFIG.height);
+    for (let r = 1; r <= maxR; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const x = pos.x + dx;
+          const y = pos.y + dy;
+          if (!this._inBounds(x, y)) continue;
+          if (this._isFloor(x, y)) return { x, y };
+        }
       }
     }
-
-    // Extremt fallback: 0,0
-    return { x: 0, y: 0 };
+    return { x: 1, y: 1 };
   }
 
   // -------------------------
-  // Movement + collisions
+  // Steps
   // -------------------------
 
   _stepPlayer() {
-    // Försök ta buffrad riktning, annars fortsätt i nuvarande
     const preferred = this.playerNextDir;
     const current = this.playerDir;
 
@@ -494,17 +379,39 @@ class Game {
 
   _movePlayer(dir) {
     this._setCellClass(this.playerPos, 'player', false);
+    this._setCellClass(this.playerPos, 'blinkOff', false);
 
-    this.playerPos = this._nextPosWithWrap(this.playerPos, dir);
+    const next = this._nextPosConsideringWrap(this.playerPos, dir);
+    if (next) this.playerPos = next;
+
     this._setCellClass(this.playerPos, 'player', true);
   }
 
-  _stepGhosts() {
-    for (const ghost of this.ghosts) {
+  _stepGhostsWithAntiCollision() {
+    // Anti-collision:
+    // - Process i slumpad ordning
+    // - Använd ett "occupied" set som inkluderar alla ghosts nuvarande positioner
+    // - Ghost får inte gå in i en tile som är occupied (förhindrar också swap i samma tick)
+    const order = [...this.ghosts].sort(() => Math.random() - 0.5);
+
+    const occupied = new Set(this.ghosts.map((g) => `${g.pos.x},${g.pos.y}`));
+
+    for (const ghost of order) {
       this._setCellClass(ghost.pos, ghost.cssClass, false);
 
-      ghost.dir = this._pickGhostDirection(ghost);
-      ghost.pos = this._nextPosWithWrap(ghost.pos, ghost.dir);
+      occupied.delete(`${ghost.pos.x},${ghost.pos.y}`);
+
+      const dir = this._pickGhostDirectionAvoiding(ghost, occupied);
+      const next = this._nextPosConsideringWrap(ghost.pos, dir);
+
+      // Om inget giltigt: stå still
+      if (next) {
+        ghost.dir = dir;
+        ghost.pos = next;
+      }
+
+      // Reservera tile
+      occupied.add(`${ghost.pos.x},${ghost.pos.y}`);
 
       this._setCellClass(ghost.pos, ghost.cssClass, true);
     }
@@ -513,51 +420,41 @@ class Game {
     this._updateHUD();
   }
 
-  _pickGhostDirection(ghost) {
-    // Enkel jakt:
-    // Välj riktning som minskar Manhattan-avstånd till spelaren, men gå inte in i vägg.
-    // Undvik att omedelbart gå “bakåt” om det finns andra alternativ (för jämnare rörelse).
-    const possibleDirs = ALL_DIRS.filter((d) => this._canMove(ghost.pos, d));
-    if (possibleDirs.length === 0) return ghost.dir;
+  _pickGhostDirectionAvoiding(ghost, occupiedSet) {
+    const possible = ALL_DIRS
+      .map((d) => ({ d, next: this._nextPosConsideringWrap(ghost.pos, d) }))
+      .filter(({ next }) => next !== null)
+      .filter(({ next }) => !occupiedSet.has(`${next.x},${next.y}`));
 
-    const reverseDir = this._reverseDir(ghost.dir);
-    const nonReverse = possibleDirs.filter((d) => d !== reverseDir);
-    const candidates = nonReverse.length > 0 ? nonReverse : possibleDirs;
+    if (possible.length === 0) return ghost.dir;
 
-    let best = candidates[0];
+    // Undvik att backa direkt om andra finns
+    const reverse = this._reverseDir(ghost.dir);
+    const nonReverse = possible.filter(({ d }) => d !== reverse);
+    const candidates = nonReverse.length > 0 ? nonReverse : possible;
+
+    let best = candidates[0].d;
     let bestDist = Infinity;
 
-    for (const dir of candidates) {
-      const next = this._nextPosWithWrap(ghost.pos, dir);
+    for (const { d, next } of candidates) {
       const dist = this._manhattan(next, this.playerPos);
-
       if (dist < bestDist) {
         bestDist = dist;
-        best = dir;
-      } else if (dist === bestDist) {
-        // Tie-breaker: lite slump så de inte blir helt identiska
-        if (Math.random() < 0.35) best = dir;
+        best = d;
+      } else if (dist === bestDist && Math.random() < 0.35) {
+        best = d;
       }
     }
 
     return best;
   }
 
-  _reverseDir(dir) {
-    if (dir === Direction.UP) return Direction.DOWN;
-    if (dir === Direction.DOWN) return Direction.UP;
-    if (dir === Direction.LEFT) return Direction.RIGHT;
-    return Direction.LEFT;
-  }
-
-  _manhattan(a, b) {
-    return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
-  }
+  // -------------------------
+  // Collisions / Win / Death sequence
+  // -------------------------
 
   _checkPelletPickup() {
-    const idx = this._idx(this.playerPos.x, this.playerPos.y);
-    const cell = this.cells[idx];
-
+    const cell = this.cells[this._idx(this.playerPos.x, this.playerPos.y)];
     if (!cell.classList.contains('pellet')) return;
 
     cell.classList.remove('pellet');
@@ -569,7 +466,6 @@ class Game {
     const hit = this.ghosts.some((g) => g.pos.x === this.playerPos.x && g.pos.y === this.playerPos.y);
     if (!hit) return;
 
-    // Kollision: förlora liv, reset positioner (pellets kvar)
     this.lives -= 1;
 
     if (this.lives <= 0) {
@@ -577,20 +473,70 @@ class Game {
       return;
     }
 
-    this._resetRoundPositions();
+    this._startDeathSequence();
+  }
+
+  _startDeathSequence() {
+    // Pausa rörelse och blinka där man dog
+    this.phase = 'deathBlink';
+    this.blinkAccMs = 0;
+    this.blinkToggleCount = 0;
+    this.blinkPos = { ...this.playerPos };
+
+    // Se till att vi börjar synlig och togglar off/on
+    this._setCellClass(this.blinkPos, 'blinkOff', false);
+  }
+
+  _tickBlink(dtMs) {
+    this.blinkAccMs += dtMs;
+
+    while (this.blinkAccMs >= CONFIG.blinkIntervalMs) {
+      this.blinkAccMs -= CONFIG.blinkIntervalMs;
+
+      // Toggle blink
+      const isOffNow = this._toggleCellClass(this.blinkPos, 'blinkOff');
+      this.blinkToggleCount++;
+
+      // 1 blink = off+on = 2 toggles
+      const togglesPerPhase = CONFIG.blinksPerPhase * 2;
+
+      if (this.blinkToggleCount >= togglesPerPhase) {
+        // Säkerställ synlig när fasen slutar
+        this._setCellClass(this.blinkPos, 'blinkOff', false);
+
+        if (this.phase === 'deathBlink') {
+          // Reset positioner + börja blinka vid spawn
+          this._resetRoundPositions();
+
+          this.phase = 'spawnBlink';
+          this.blinkAccMs = 0;
+          this.blinkToggleCount = 0;
+          this.blinkPos = { ...this.playerPos };
+
+          this._setCellClass(this.blinkPos, 'blinkOff', false);
+        } else {
+          // spawnBlink klar -> spela igen
+          this.phase = 'playing';
+          this.blinkPos = null;
+          this.blinkAccMs = 0;
+          this.blinkToggleCount = 0;
+        }
+      }
+
+      // Om vi togglade OFF precis vid slutet av ett tick, lämna det – loop ovan fixar slut-synlighet.
+      void isOffNow;
+    }
   }
 
   _resetRoundPositions() {
-    // Rensa aktör-klasser
+    // Rensa klasser
     this._setCellClass(this.playerPos, 'player', false);
-    for (const g of this.ghosts) {
-      this._setCellClass(g.pos, g.cssClass, false);
-    }
+    this._setCellClass(this.playerPos, 'blinkOff', false);
+
+    for (const g of this.ghosts) this._setCellClass(g.pos, g.cssClass, false);
 
     // Reset positioner
-    this.playerPos = { ...this.playerSpawn };
-    this.playerPos = this._ensureFloorPos(this.playerPos);
-
+    this.playerPos = this._ensureFloorPos({ ...this.playerSpawn });
     this.playerDir = Direction.LEFT;
     this.playerNextDir = Direction.LEFT;
 
@@ -601,9 +547,7 @@ class Game {
 
     // Rita igen
     this._setCellClass(this.playerPos, 'player', true);
-    for (const g of this.ghosts) {
-      this._setCellClass(g.pos, g.cssClass, true);
-    }
+    for (const g of this.ghosts) this._setCellClass(g.pos, g.cssClass, true);
   }
 
   _checkWin() {
@@ -626,34 +570,52 @@ class Game {
   }
 
   // -------------------------
-  // Helpers: movement / grid
+  // Movement helpers (wrap endast på två rader)
   // -------------------------
 
   _canMove(fromPos, dir) {
-    const next = this._nextPosWithWrap(fromPos, dir);
-    return this._isFloor(next.x, next.y);
+    return this._nextPosConsideringWrap(fromPos, dir) !== null;
   }
 
-  _nextPosWithWrap(pos, dir) {
-    let nx = pos.x + dir.dx;
-    let ny = pos.y + dir.dy;
+  _nextPosConsideringWrap(pos, dir) {
+    const nx = pos.x + dir.dx;
+    const ny = pos.y + dir.dy;
 
-    // Wrap: utanför -> andra sidan
-    if (nx < 0) nx = CONFIG.width - 1;
-    if (nx >= CONFIG.width) nx = 0;
-    if (ny < 0) ny = CONFIG.height - 1;
-    if (ny >= CONFIG.height) ny = 0;
+    // Vertikalt wrap finns inte (ska kännas som original: bara tunnlarna)
+    if (ny < 0 || ny >= CONFIG.height) return null;
 
-    return { x: nx, y: ny };
+    // Horisontellt: wrap endast på WRAP_ROWS
+    if (nx < 0) {
+      if (!WRAP_ROWS.includes(pos.y)) return null;
+      const tx = CONFIG.width - 1;
+      return this._isFloor(tx, ny) ? { x: tx, y: ny } : null;
+    }
+    if (nx >= CONFIG.width) {
+      if (!WRAP_ROWS.includes(pos.y)) return null;
+      const tx = 0;
+      return this._isFloor(tx, ny) ? { x: tx, y: ny } : null;
+    }
+
+    return this._isFloor(nx, ny) ? { x: nx, y: ny } : null;
   }
 
   _isFloor(x, y) {
-    if (!this._inBounds(x, y, CONFIG.width, CONFIG.height)) return false;
-    return this.grid[y][x] === CellType.FLOOR;
+    return this._inBounds(x, y) && this.grid[y][x] === CellType.FLOOR;
   }
 
-  _inBounds(x, y, width, height) {
-    return x >= 0 && y >= 0 && x < width && y < height;
+  _inBounds(x, y) {
+    return x >= 0 && y >= 0 && x < CONFIG.width && y < CONFIG.height;
+  }
+
+  _reverseDir(dir) {
+    if (dir === Direction.UP) return Direction.DOWN;
+    if (dir === Direction.DOWN) return Direction.UP;
+    if (dir === Direction.LEFT) return Direction.RIGHT;
+    return Direction.LEFT;
+  }
+
+  _manhattan(a, b) {
+    return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
   }
 
   _idx(x, y) {
@@ -661,23 +623,25 @@ class Game {
   }
 
   _setCellClass(pos, className, enabled) {
-    const idx = this._idx(pos.x, pos.y);
-    const el = this.cells[idx];
+    const el = this.cells[this._idx(pos.x, pos.y)];
     if (!el) return;
     el.classList.toggle(className, enabled);
   }
 
+  _toggleCellClass(pos, className) {
+    const el = this.cells[this._idx(pos.x, pos.y)];
+    if (!el) return false;
+    el.classList.toggle(className);
+    return el.classList.contains(className);
+  }
+
   // -------------------------
-  // Rendering / HUD / overlay
+  // Render / HUD / Overlay
   // -------------------------
 
   _renderAll() {
-    // Markera player + ghosts
     this._setCellClass(this.playerPos, 'player', true);
-    for (const g of this.ghosts) {
-      this._setCellClass(g.pos, g.cssClass, true);
-    }
-
+    for (const g of this.ghosts) this._setCellClass(g.pos, g.cssClass, true);
     this._updateHUD();
   }
 
@@ -701,10 +665,7 @@ class Game {
   }
 }
 
-// -------------------------
 // Bootstrap
-// -------------------------
-
 function main() {
   const game = new Game({
     boardEl: document.getElementById('board'),
@@ -719,5 +680,4 @@ function main() {
 
   game.startNewGame();
 }
-
 main();
