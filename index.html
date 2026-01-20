@@ -1,0 +1,38 @@
+<!-- index.html -->
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Mini Pac-Man (Förenklad)</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="app">
+    <header class="hud" aria-label="Spelstatus">
+      <div class="hud__item"><span class="hud__label">Poäng:</span> <span id="score">0</span></div>
+      <div class="hud__item"><span class="hud__label">Liv:</span> <span id="lives">3</span></div>
+      <div class="hud__item"><span class="hud__label">Status:</span> <span id="status">Spelar</span></div>
+      <button id="restartBtn" class="btn" type="button">Starta om</button>
+    </header>
+
+    <section class="boardWrap" aria-label="Spelplan">
+      <div id="board" class="board" role="grid" aria-label="Labyrint"></div>
+
+      <div id="overlay" class="overlay" aria-live="polite" hidden>
+        <div class="overlay__card">
+          <h2 id="overlayTitle">Game Over</h2>
+          <p id="overlayText">Tryck “Starta om” för att spela igen.</p>
+        </div>
+      </div>
+    </section>
+
+    <footer class="help">
+      <p><strong>Kontroller:</strong> Piltangenter eller WASD. Samla alla pellets och undvik fiender.</p>
+      <p class="help__small">Wrap: går du ut på en kant dyker du upp på andra sidan (om rutan inte är vägg).</p>
+    </footer>
+  </main>
+
+  <script src="game.js"></script>
+</body>
+</html>
