@@ -57,7 +57,7 @@ const MAZE = Object.freeze([
   '###.##.###.#....#.###.##.###',
   '###.##.....#....#.....##.###',
   '###.##.....#....#.....##.###',
-  '###.##.###.#....#.###.##.###',
+  '###.##.###.######.###.##.###',
   '.......##..........##.......', // wrap tunnel (2)
   '###.#######.####.#######.###',
   '###.#######.####.#######.###',
@@ -85,12 +85,12 @@ const PELLET_MAP = Object.freeze([
   ' o    o  o        o  o    o ',
   ' oooooooooooooooooooooooooo ',
   '   o  o     o  o     o  o   ',
-  '   o  o    o  o      o  o   ',
+  '   o  o     o  o     o  o   ',
   '   o  o     o  o     o  o   ',
   'oooo  ooooooo  ooooooo  oooo',
-  '   o     o         oo    o  ',
-  '   o     o         oo    o  ',
-  '   o  ooooooooooooooooo  o  ',
+  '   o    oo         oo   o   ',
+  '   o    oo         oo   o   ',
+  '   o  ooooooooooooooooo o   ',
   '   o  o   oo    oo   o  o   ',
   '   o  o   o      o   o  o   ',
   '   o  oooo        oooo  o   ',
@@ -296,10 +296,11 @@ class Game {
       { x: cx - 1, y: cy },
       { x: cx + 1, y: cy },
       { x: cx,     y: cy - 1 },
-      { x: cx,     y: cy + 1 },
+      // { x: cx,     y: cy + 1 }, // borttagen: fjärde spöket
     ].map((p) => this._ensureFloorPos(p));
 
-    const classes = ['ghost1', 'ghost2', 'ghost3', 'ghost4'];
+    const classes = ['ghost1', 'ghost2', 'ghost3']; // borttagen: ghost4
+
 
     this.ghosts = spawns.map((spawn, i) => ({
       id: i,
