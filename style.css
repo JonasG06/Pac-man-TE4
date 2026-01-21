@@ -243,6 +243,64 @@ body{
   transform: translateY(-1px);
 }
 
+
+/* =========================
+   Leaderboard
+   ========================= */
+
+.leaderboardPanel{
+  width: 190px;
+  flex: 0 0 auto;
+  position: sticky;
+  top: 12px;
+  align-self: flex-start;
+}
+
+.leaderboardPanel__card{
+  border: 1px solid color-mix(in oklab, var(--panel), white 12%);
+  border-radius: 14px;
+  padding: 12px;
+  background: color-mix(in oklab, var(--panel), black 8%);
+}
+
+.leaderboardPanel__title{
+  margin: 0 0 10px 0;
+  font-size: 1rem;
+  letter-spacing: 0.2px;
+  color: var(--muted);
+}
+
+.leaderboardPanel__list{
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 8px;
+}
+
+.leaderboardRow{
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.leaderboardRow__name{
+  font-weight: 800;
+  letter-spacing: 0.8px;
+}
+
+.leaderboardRow__score{
+  color: var(--text);
+  opacity: 0.95;
+}
+
+.leaderboardEmpty{
+  color: var(--muted);
+  list-style: none;
+  padding-left: 0;
+}
+
 .board{
   display: grid;
   grid-template-columns: repeat(28, var(--cell));

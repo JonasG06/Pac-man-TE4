@@ -119,8 +119,9 @@ const PELLET_MAP = Object.freeze([
 const WRAP_ROWS = Object.freeze([8, 17]);
 
 class Game {
-  constructor({ boardEl, scoreEl, livesEl, statusEl, overlayEl, overlayTitleEl, overlayTextEl, restartBtnEl }) {
+  constructor({ boardEl, scoreEl, livesEl, statusEl, overlayEl, overlayTitleEl, overlayTextEl, restartBtnEl, leaderboard }) {
     this.ui = { boardEl, scoreEl, livesEl, statusEl, overlayEl, overlayTitleEl, overlayTextEl, restartBtnEl };
+    this.leaderboard = leaderboard ?? null;
 
     this.grid = [];
     this.cells = [];
@@ -562,12 +563,14 @@ class Game {
       'Du vann!',
       `Alla pellets uppätna. Bonus: ${this.lives} liv × ${CONFIG.winLifeBonus} = ${this.lives * CONFIG.winLifeBonus} poäng.`
     );
+    this._maybeRecordScore();
   }
 
   _gameOver() {
     this.isGameOver = true;
     this._setStatus('Game Over');
     this._showOverlay('Game Over', 'Du har slut på liv. Tryck “Starta om” för att spela igen.');
+    this._maybeRecordScore();
   }
 
   // -------------------------
@@ -654,6 +657,28 @@ class Game {
   _setStatus(text) {
     this.ui.statusEl.textContent = text;
   }
+
+  _maybeRecordScore() {
+    if (!this.leaderboard) return;
+    const initials = this._promptInitials();
+    if (!initials) return;
+
+    this.leaderboard.add({ name: initials, score: this.score });
+  }
+
+  _promptInitials() {
+    // Exakt 3 tecken: A–Z / 0–9
+    // prompt() är enklast och påverkar inte övrig spel-UI.
+    for (let i = 0; i < 5; i++) {
+      const raw = window.prompt('Skriv ditt namn (3 bokstäver/siffror):', '');
+      if (raw === null) return null;
+
+      const cleaned = raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3);
+      if (cleaned.length === 3) return cleaned;
+    }
+    return null;
+  }
+
 
   _showOverlay(title, text) {
     this.ui.overlayTitleEl.textContent = title;
@@ -744,6 +769,108 @@ class ThemeManager {
     });
   }
 }
+/**
+ * LocalStorage-baserad leaderboard (Top 10).
+ * - Global (inte per tema)
+ * - Sparas vid vinst / game over
+ */
+class Leaderboard {
+  static STORAGE_KEY = 'miniPacmanLeaderboard';
+  static LIMIT = 10;
+
+  /**
+   * @param {object} deps
+   * @param {HTMLOListElement} deps.listEl
+   */
+  constructor({ listEl }) {
+    this.listEl = listEl;
+  }
+
+  /** Ladda, rendera */
+  init() {
+    this.render();
+  }
+
+  /**
+   * @returns {Array<{name:string, score:number, ts:number}>}
+   */
+  load() {
+    try {
+      const raw = localStorage.getItem(Leaderboard.STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter((e) => e && typeof e.name === 'string' && typeof e.score === 'number' && typeof e.ts === 'number')
+        .slice(0, 500);
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * @param {Array<{name:string, score:number, ts:number}>} entries
+   */
+  save(entries) {
+    try {
+      localStorage.setItem(Leaderboard.STORAGE_KEY, JSON.stringify(entries));
+    } catch {
+      // Om localStorage är avstängt: ignorera.
+    }
+  }
+
+  /**
+   * @param {{name:string, score:number}} entry
+   */
+  add(entry) {
+    const entries = this.load();
+    entries.push({ name: entry.name, score: entry.score, ts: Date.now() });
+
+    entries.sort((a, b) => b.score - a.score || a.ts - b.ts);
+    const trimmed = entries.slice(0, Leaderboard.LIMIT);
+
+    this.save(trimmed);
+    this.render(trimmed);
+  }
+
+  /**
+   * @param {Array<{name:string, score:number, ts:number}>} [entries]
+   */
+  render(entries) {
+    const data = entries ?? this.load();
+
+    this.listEl.innerHTML = '';
+    if (data.length === 0) {
+      const li = document.createElement('li');
+      li.className = 'leaderboardEmpty';
+      li.textContent = 'Inga resultat ännu.';
+      this.listEl.appendChild(li);
+      return;
+    }
+
+    for (const row of data) {
+      const li = document.createElement('li');
+
+      const wrap = document.createElement('div');
+      wrap.className = 'leaderboardRow';
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'leaderboardRow__name';
+      nameEl.textContent = row.name;
+
+      const scoreEl = document.createElement('span');
+      scoreEl.className = 'leaderboardRow__score';
+      scoreEl.textContent = String(row.score);
+
+      wrap.appendChild(nameEl);
+      wrap.appendChild(scoreEl);
+      li.appendChild(wrap);
+
+      this.listEl.appendChild(li);
+    }
+  }
+}
+
 
 // Bootstrap
 function main() {
@@ -756,6 +883,10 @@ function main() {
     themeManager.init();
   }
 
+  const leaderboardList = document.getElementById('leaderboardList');
+  const leaderboard = leaderboardList ? new Leaderboard({ listEl: leaderboardList }) : null;
+  if (leaderboard) leaderboard.init();
+
   const game = new Game({
     boardEl: document.getElementById('board'),
     scoreEl: document.getElementById('score'),
@@ -765,6 +896,7 @@ function main() {
     overlayTitleEl: document.getElementById('overlayTitle'),
     overlayTextEl: document.getElementById('overlayText'),
     restartBtnEl: document.getElementById('restartBtn'),
+    leaderboard,
   });
 
   game.startNewGame();
