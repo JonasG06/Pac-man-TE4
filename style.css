@@ -1,24 +1,126 @@
-:root{
-  --cell: 18px;
-  --gap: 1px;
-  --bg: #0b1020;
-  --panel: #111a33;
-  --text: #e7ecff;
-  --muted: #a9b5e6;
+/* =========================================
+   Bas-variabler (måste finnas oavsett tema)
+   ========================================= */
 
-  --wall: #1f2f66;
-  --floor: #0d1430;
-  --pellet: #f5f0c8;
+:root{
+  /* Layout */
+  --cell: 18px;
+  --gap: 2px;
+
+  /* Standardtema (fallback) */
+  --bg: #040815;
+  --panel: #0b1230;
+  --text: #eaf0ff;
+  --muted: #b8c4e6;
+
+  --wall: #2e5bff;
+  --floor: #040815;
+  --pellet: #ffdca8;
+
+  --player: #ffd400;
+  --ghost1: #ff3b30;
+  --ghost2: #00e5ff;
+  --ghost3: #34c759;
+  --ghost4: #af52de;
+}
+
+/* =========================
+   Färgteman (CSS-variabler)
+   Byts via <html data-theme="...">
+   ========================= */
+
+:root[data-theme="classic"]{
+  --bg: #000000;
+  --panel: #0a0a0a;
+  --text: #ffffff;
+  --muted: #cfcfcf;
+
+  --wall: #1e4cff;     /* klassisk blå */
+  --floor: #000000;
+  --pellet: #ffdca8;
+
+  --player: #ffd400;   /* klassisk gul */
+  --ghost1: #ff3b30;
+  --ghost2: #00e5ff;
+  --ghost3: #34c759;
+  --ghost4: #af52de;
+}
+
+:root[data-theme="neon"]{
+  --bg: #070012;
+  --panel: #0f0026;
+  --text: #f4f0ff;
+  --muted: #c7b6ff;
+
+  --wall: #7c4dff;
+  --floor: #090016;
+  --pellet: #faff00;
+
+  --player: #00ffcc;
+  --ghost1: #ff2bd6;
+  --ghost2: #00e5ff;
+  --ghost3: #b7ff00;
+  --ghost4: #ff8a00;
+}
+
+:root[data-theme="dark"]{
+  --bg: #05060a;
+  --panel: #0b0f1a;
+  --text: #e8ecff;
+  --muted: #9aa6d6;
+
+  --wall: #2c3a7a;
+  --floor: #070a14;
+  --pellet: #f2f2d0;
 
   --player: #ffd54a;
-  --ghost1: #ff5c7a;
-  --ghost2: #5ce1ff;
-  --ghost3: #7cff79;
-  --ghost4: #c77dff;
+  --ghost1: #ff6b6b;
+  --ghost2: #4dabf7;
+  --ghost3: #69db7c;
+  --ghost4: #d0bfff;
 }
+
+:root[data-theme="high-contrast"]{
+  --bg: #000000;
+  --panel: #000000;
+  --text: #ffffff;
+  --muted: #ffffff;
+
+  --wall: #ffffff;
+  --floor: #000000;
+  --pellet: #ffffff;
+
+  --player: #ffff00;
+  --ghost1: #ff00ff;
+  --ghost2: #00ffff;
+  --ghost3: #00ff00;
+  --ghost4: #ff0000;
+}
+
+:root[data-theme="pastel"]{
+  --bg: #0b1020;
+  --panel: #141a2c;
+  --text: #f7f7ff;
+  --muted: #c8ccee;
+
+  --wall: #9aa6ff;
+  --floor: #101836;
+  --pellet: #fff3c4;
+
+  --player: #ffe08a;
+  --ghost1: #ff9fb2;
+  --ghost2: #9fe7ff;
+  --ghost3: #b8f2c2;
+  --ghost4: #d8b4ff;
+}
+
+/* =========================
+   Grundlayout
+   ========================= */
 
 *{ box-sizing: border-box; }
 html, body { height: 100%; }
+
 body{
   margin: 0;
   font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
@@ -27,7 +129,7 @@ body{
 }
 
 .app{
-  max-width: 900px;
+  max-width: 980px;
   margin: 0 auto;
   padding: 16px;
   display: grid;
@@ -59,14 +161,86 @@ body{
 }
 .btn:hover{ filter: brightness(1.08); }
 
+/* =========================
+   Board + temapanel
+   ========================= */
+
 .boardWrap{
   position: relative;
-  display: grid;
-  place-items: center;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: center;
   padding: 12px;
   border-radius: 16px;
   background: color-mix(in oklab, var(--panel), black 15%);
   border: 1px solid color-mix(in oklab, var(--panel), white 10%);
+}
+
+.boardArea{
+  position: relative; /* overlay ska bara täcka spelplanen */
+}
+
+.themePanel{
+  width: 190px;
+  flex: 0 0 auto;
+  position: sticky;
+  top: 12px;
+  align-self: flex-start;
+}
+
+.themePanel__fieldset{
+  border: 1px solid color-mix(in oklab, var(--panel), white 12%);
+  border-radius: 14px;
+  padding: 12px;
+  margin: 0;
+  background: color-mix(in oklab, var(--panel), black 8%);
+}
+
+.themePanel__legend{
+  padding: 0 8px;
+  color: var(--muted);
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+
+.themeOption{
+  display: grid;
+  grid-template-columns: 1fr;
+  margin-top: 10px;
+}
+
+.themeOption__input{
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.themeOption__box{
+  display: block;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in oklab, var(--panel), white 14%);
+  background: color-mix(in oklab, var(--panel), black 12%);
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+  transition: transform 120ms ease, filter 120ms ease, border-color 120ms ease;
+}
+
+.themeOption__box:hover{
+  filter: brightness(1.08);
+}
+
+.themeOption__input:focus-visible + .themeOption__box{
+  outline: 2px solid color-mix(in oklab, var(--text), transparent 35%);
+  outline-offset: 2px;
+}
+
+.themeOption__input:checked + .themeOption__box{
+  border-color: color-mix(in oklab, var(--text), transparent 55%);
+  box-shadow: 0 10px 30px rgba(0,0,0,0.25);
+  transform: translateY(-1px);
 }
 
 .board{
@@ -74,7 +248,7 @@ body{
   grid-template-columns: repeat(28, var(--cell));
   grid-template-rows: repeat(31, var(--cell));
   gap: var(--gap);
-  background: #040815;
+  background: var(--floor);
   padding: var(--gap);
   border-radius: 10px;
   box-shadow: 0 10px 40px rgba(0,0,0,0.35);
@@ -138,7 +312,7 @@ body{
   display: grid;
   place-items: center;
   background: rgba(0,0,0,0.35);
-  border-radius: 16px;
+  border-radius: 10px; /* matchar .board */
 }
 
 /* Viktigt: overlay syns bara när hidden = false */

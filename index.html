@@ -1,4 +1,3 @@
-<!-- index.html -->
 <!doctype html>
 <html lang="sv">
 <head>
@@ -17,12 +16,48 @@
     </header>
 
     <section class="boardWrap" aria-label="Spelplan">
-      <div id="board" class="board" role="grid" aria-label="Labyrint"></div>
+      <aside class="themePanel" aria-label="Färgteman">
+        <form id="themeForm" class="themePanel__form">
+          <fieldset class="themePanel__fieldset">
+            <legend class="themePanel__legend">Färgtema</legend>
 
-      <div id="overlay" class="overlay" aria-live="polite" hidden>
-        <div class="overlay__card">
-          <h2 id="overlayTitle">Game Over</h2>
-          <p id="overlayText">Tryck “Starta om” för att spela igen.</p>
+            <label class="themeOption">
+              <input class="themeOption__input" type="radio" name="theme" value="classic" />
+              <span class="themeOption__box">Classic</span>
+            </label>
+
+            <label class="themeOption">
+              <input class="themeOption__input" type="radio" name="theme" value="neon" />
+              <span class="themeOption__box">Neon</span>
+            </label>
+
+            <label class="themeOption">
+              <input class="themeOption__input" type="radio" name="theme" value="dark" />
+              <span class="themeOption__box">Dark</span>
+            </label>
+
+            <label class="themeOption">
+              <input class="themeOption__input" type="radio" name="theme" value="high-contrast" />
+              <span class="themeOption__box">High Contrast</span>
+            </label>
+
+            <label class="themeOption">
+              <input class="themeOption__input" type="radio" name="theme" value="pastel" />
+              <span class="themeOption__box">Pastel</span>
+            </label>
+          </fieldset>
+        </form>
+      </aside>
+
+      <div class="boardArea">
+        <div id="board" class="board" role="grid" aria-label="Labyrint"></div>
+
+        <!-- Overlay ska bara finnas EN gång, och ligga ovanpå brädet -->
+        <div id="overlay" class="overlay" aria-live="polite" hidden>
+          <div class="overlay__card">
+            <h2 id="overlayTitle">Game Over</h2>
+            <p id="overlayText">Tryck “Starta om” för att spela igen.</p>
+          </div>
         </div>
       </div>
     </section>

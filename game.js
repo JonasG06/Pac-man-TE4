@@ -665,9 +665,97 @@ class Game {
     this.ui.overlayEl.hidden = true;
   }
 }
+/**
+ * Hanterar val av färgtema under spelets gång.
+ * - Sätter data-theme på <html>
+ * - Sparar valet i localStorage
+ * - Synkar radio-knapparna med aktuellt tema
+ */
+class ThemeManager {
+  static STORAGE_KEY = 'miniPacmanTheme';
+
+  /**
+   * @param {object} deps
+   * @param {HTMLElement} deps.rootEl Elementet som får data-theme (normalt <html>)
+   * @param {HTMLFormElement} deps.formEl Form som innehåller radio inputs för teman
+   */
+  constructor({ rootEl, formEl }) {
+    this.rootEl = rootEl;
+    this.formEl = formEl;
+
+    /** @type {RadioNodeList} */
+    this.themeInputs = this.formEl.elements.namedItem('theme');
+  }
+
+  init() {
+    const savedTheme = this._readStoredTheme();
+    const initialTheme = savedTheme ?? 'classic';
+
+    this.applyTheme(initialTheme);
+    this._syncForm(initialTheme);
+
+    this.formEl.addEventListener('change', (event) => {
+      const target = /** @type {HTMLInputElement} */ (event.target);
+      if (!target || target.name !== 'theme') return;
+
+      this.applyTheme(target.value);
+    });
+  }
+
+  /**
+   * @param {string} themeId
+   */
+  applyTheme(themeId) {
+    this.rootEl.dataset.theme = themeId;
+    this._storeTheme(themeId);
+    this._syncForm(themeId);
+  }
+
+  /**
+   * @returns {string|null}
+   */
+  _readStoredTheme() {
+    try {
+      const value = localStorage.getItem(ThemeManager.STORAGE_KEY);
+      return typeof value === 'string' && value.trim() ? value : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * @param {string} themeId
+   */
+  _storeTheme(themeId) {
+    try {
+      localStorage.setItem(ThemeManager.STORAGE_KEY, themeId);
+    } catch {
+      // localStorage kan vara avstängt (t.ex. privat läge). Ignorera tyst.
+    }
+  }
+
+  /**
+   * @param {string} themeId
+   */
+  _syncForm(themeId) {
+    const inputs = this.formEl.querySelectorAll('input[name="theme"]');
+    inputs.forEach((input) => {
+      input.checked = input.value === themeId;
+    });
+  }
+}
 
 // Bootstrap
 function main() {
+  const themeForm = document.getElementById('themeForm');
+  if (themeForm) {
+    const themeManager = new ThemeManager({
+      rootEl: document.documentElement,
+      formEl: themeForm,
+    });
+    themeManager.init();
+  }
+
   const game = new Game({
     boardEl: document.getElementById('board'),
     scoreEl: document.getElementById('score'),
@@ -681,4 +769,5 @@ function main() {
 
   game.startNewGame();
 }
+
 main();
